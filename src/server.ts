@@ -3,7 +3,9 @@ import cors from "cors";
 import bodyParser from "body-parser";
 import path from "path";
 import multer, { diskStorage } from "multer";
+
 import noteRoutes from "./modules/notes/presentation/note.routes";
+import importRoutes from "./modules/import/presentation/import.routes";
 import { errorMiddleware } from "./shared/middleware/error.middleware";
 import { getDbPool } from "./shared/database/db";
 
@@ -11,17 +13,21 @@ const express = expressPkg;
 const app = express();
 const PORT = 3000;
 
+// ====================
 // Middleware
+// ====================
 app.use(cors());
 app.use(bodyParser.json());
-app.use("/uploads", express.static("uploads"));
+app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
-// Upload
+// ====================
+// File Upload
+// ====================
 const storage = diskStorage({
-  destination: (_req, _file, cb) => cb(null, "uploads/"),
-  filename: (_req, file, cb) =>
-    cb(null, Date.now() + path.extname(file.originalname)),
+  destination: (_req, _file, cb) => cb(null, path.join(__dirname, "../uploads")),
+  filename: (_req, file, cb) => cb(null, Date.now() + path.extname(file.originalname)),
 });
+
 const upload = multer({ storage });
 
 app.post("/api/upload", upload.single("file"), (req, res) => {
@@ -30,16 +36,26 @@ app.post("/api/upload", upload.single("file"), (req, res) => {
   res.json({ url: `/uploads/${file.filename}` });
 });
 
+// ====================
 // Routes
+// ====================
 app.use("/api/notes", noteRoutes);
+app.use("/api/import", importRoutes);
+app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
-// Errors
+// ====================
+// Error Middleware
+// ====================
 app.use(errorMiddleware);
 
+// ====================
 // Ensure Table Exists
+// ====================
 async function ensureTable() {
   const db = await getDbPool();
+
   if ((db as any).request) {
+    // SQL Server
     await (db as any).request().query(`
       IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='notes' AND xtype='U')
       CREATE TABLE notes (
@@ -51,6 +67,7 @@ async function ensureTable() {
       )
     `);
   } else {
+    // PostgreSQL / MySQL
     await (db as any).query(`
       CREATE TABLE IF NOT EXISTS notes (
         id UUID PRIMARY KEY,
@@ -63,10 +80,11 @@ async function ensureTable() {
   }
 }
 
+// ====================
+// Start Server
+// ====================
 ensureTable()
-  .then(() =>
-    app.listen(PORT, () =>
-      console.log(`Backend running on http://localhost:${PORT}`)
-    )
-  )
+  .then(() => {
+    app.listen(PORT, () => console.log(`Backend running on http://localhost:${PORT}`));
+  })
   .catch(err => console.error("DB init failed:", err));
